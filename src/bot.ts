@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { BOT_TOKEN, ADMIN_TELEGRAM_ID } from "./lib/config";
-import { getSession, States } from "./lib/session";
+import { getSession, clearState, States } from "./lib/session";
 import { MyContext } from "./types";
 import { adminComposer } from "./handlers/admin";
 import {
@@ -37,6 +37,32 @@ bot.command("start", async (ctx) => {
     return;
   }
   await handlePlainStart(ctx);
+});
+
+bot.command("help", async (ctx) => {
+  const lines = [
+    "🤖 <b>Bot buyruqlari</b>",
+    "",
+    "/start — botni ishga tushirish / asosiy panel",
+    "/obunam — sotib olgan barcha faol obunalaringizni ko'rish",
+    "/bekor — joriy amalni (kiritilayotgan ma'lumotni) bekor qilish",
+    "/help — shu yordam xabari",
+  ];
+  if (ctx.dbSession.accountId) {
+    lines.push(
+      "",
+      "👤 <b>Account egasi sifatida:</b>",
+      "Asosiy paneldagi tugmalar orqali guruh ulash, narxlarni sozlash, referal silka olish va a'zolarni boshqarishingiz mumkin."
+    );
+  }
+  await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
+});
+
+// Cancels an in-progress FSM step (typing a login, a price, waiting for a receipt, ...)
+// without logging an already-signed-in owner out — only state/tempData are cleared.
+bot.command(["bekor", "cancel"], async (ctx) => {
+  await clearState(BigInt(ctx.from!.id));
+  await ctx.reply("❌ Amal bekor qilindi. /start bilan qaytadan boshlashingiz mumkin.");
 });
 
 const ACCOUNT_CREATION_STATES: string[] = [States.AWAITING_LOGIN, States.AWAITING_PASSWORD];

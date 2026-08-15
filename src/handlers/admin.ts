@@ -68,3 +68,68 @@ adminComposer.command("accounts", async (ctx) => {
   });
   await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
 });
+
+adminComposer.command("stats", async (ctx) => {
+  const [totalAccounts, activeAccounts, totalMembers, pendingPayments] = await Promise.all([
+    prisma.account.count(),
+    prisma.account.count({ where: { isActive: true } }),
+    prisma.member.count({ where: { status: "active" } }),
+    prisma.member.count({ where: { status: "pending" } }),
+  ]);
+
+  await ctx.reply(
+    [
+      "📊 <b>Statistika</b>",
+      "",
+      `👥 Jami accountlar: ${totalAccounts}`,
+      `✅ Faol accountlar: ${activeAccounts}`,
+      `🎟 Faol a'zoliklar: ${totalMembers}`,
+      `⏳ Tasdiqlanmagan to'lovlar: ${pendingPayments}`,
+    ].join("\n"),
+    { parse_mode: "HTML" }
+  );
+});
+
+adminComposer.hears(/^\/accinfo_(.+)$/, async (ctx) => {
+  const login = ctx.match[1];
+  const account = await prisma.account.findUnique({
+    where: { login },
+    include: { members: { where: { status: "active" } } },
+  });
+
+  if (!account) {
+    await ctx.reply(`❌ "${login}" login topilmadi.`);
+    return;
+  }
+
+  await ctx.reply(
+    [
+      `📄 <b>Account: ${account.login}</b>`,
+      `🆔 Owner Telegram ID: <code>${account.ownerTgId}</code>`,
+      `🏷 Guruh: ${account.groupTitle ?? "ulanmagan"}`,
+      `📅 Platforma muddati: ${account.platformExpiry?.toLocaleDateString("uz-UZ") ?? "yo'q"}`,
+      `✅ Holati: ${account.isActive ? "faol" : "o'chirilgan"}`,
+      `👥 Faol a'zolar soni: ${account.members.length}`,
+    ].join("\n"),
+    { parse_mode: "HTML" }
+  );
+});
+
+// Sends a message to every distinct account-owner Telegram ID (an owner with several
+// accounts still only receives it once).
+adminComposer.hears(/^\/broadcast (.+)$/s, async (ctx) => {
+  const message = ctx.match[1];
+  const accounts = await prisma.account.findMany({ distinct: ["ownerTgId"] });
+
+  let sent = 0;
+  for (const acc of accounts) {
+    try {
+      await ctx.api.sendMessage(Number(acc.ownerTgId), `📢 Admin xabari:\n\n${message}`);
+      sent++;
+    } catch {
+      // foydalanuvchi botni bloklagan yoki hali botga murojaat qilmagan bo'lishi mumkin — o'tkazib yuboramiz
+    }
+  }
+
+  await ctx.reply(`✅ Xabar ${sent} ta foydalanuvchiga yuborildi (jami ${accounts.length} ta account egasi).`);
+});
