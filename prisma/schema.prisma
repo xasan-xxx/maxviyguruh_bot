@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id             String    @id @default(cuid())
+  ownerTgId      BigInt    @unique // account egasining Telegram ID'si
+  login          String    @unique
+  passwordHash   String
+  groupId        BigInt? // ulangan Telegram guruh chat_id
+  groupTitle     String?
+  cardNumber     String?
+  priceDaily     Int?
+  priceWeekly    Int?
+  priceMonthly   Int?
+  priceYearly    Int?
+  platformExpiry DateTime? // menga (platform admin) to'lagan muddat
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  members        Member[]
+}
+
+model Member {
+  id              String    @id @default(cuid())
+  accountId       String
+  account         Account   @relation(fields: [accountId], references: [id])
+  memberTgId      BigInt
+  memberUsername  String?
+  tariff          String // "daily" | "weekly" | "monthly" | "yearly"
+  price           Int
+  status          String    @default("pending") // pending | active | expired | rejected
+  receiptFileId   String?
+  reminderSent    Boolean   @default(false)
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([accountId])
+  @@index([status, expiresAt])
+  @@index([memberTgId])
+}
+
+model Session {
+  telegramId BigInt   @id
+  accountId  String? // login qilgan bo'lsa qaysi accountga bog'liq
+  state      String? // FSM holati (masalan "awaiting_password")
+  tempData   Json? // vaqtinchalik ma'lumot (masalan yozilayotgan login)
+  updatedAt  DateTime @updatedAt
+}

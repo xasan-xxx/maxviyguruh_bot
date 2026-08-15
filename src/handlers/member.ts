@@ -1,0 +1,237 @@
+import { Composer, InlineKeyboard } from "grammy";
+import { Account } from "@prisma/client";
+import { MyContext } from "../types";
+import { prisma } from "../lib/prisma";
+import { setState, States } from "../lib/session";
+import { TARIFF_KEYS, TARIFF_LABELS, TARIFF_PRICE_FIELD, TARIFF_DAYS, TariffKey, addDays } from "../lib/tariff";
+
+export const memberComposer = new Composer<MyContext>();
+
+async function showTariffs(ctx: MyContext, account: Account) {
+  const keyboard = new InlineKeyboard();
+  let any = false;
+  for (const key of TARIFF_KEYS) {
+    const price = account[TARIFF_PRICE_FIELD[key]];
+    if (price === null || price === undefined) continue;
+    any = true;
+    keyboard.text(`${TARIFF_LABELS[key]} — ${price.toLocaleString("uz-UZ")} so'm`, `member:tariff:${account.id}:${key}`).row();
+  }
+  if (!any) {
+    await ctx.reply("❌ Bu account uchun hozircha tariflar belgilanmagan. Keyinroq urinib ko'ring.");
+    return;
+  }
+  await ctx.reply(`💼 <b>${account.groupTitle ?? account.login}</b> guruhiga a'zolik tariflarini tanlang:`, {
+    parse_mode: "HTML",
+    reply_markup: keyboard,
+  });
+}
+
+export async function handleStartWithRef(ctx: MyContext, accountId: string) {
+  const account = await prisma.account.findUnique({ where: { id: accountId } });
+  if (!account || !account.isActive) {
+    await ctx.reply("❌ Ushbu silka noto'g'ri yoki faol emas.");
+    return;
+  }
+  await showTariffs(ctx, account);
+}
+
+memberComposer.callbackQuery(/^member:tariff:(.+):(daily|weekly|monthly|yearly)$/, async (ctx) => {
+  const [, accountId, tariffRaw] = ctx.match;
+  const tariff = tariffRaw as TariffKey;
+  const account = await prisma.account.findUnique({ where: { id: accountId } });
+  await ctx.answerCallbackQuery();
+  if (!account || !account.isActive) {
+    await ctx.reply("❌ Bu account endi mavjud emas.");
+    return;
+  }
+  const price = account[TARIFF_PRICE_FIELD[tariff]];
+  if (price === null || price === undefined) {
+    await ctx.reply("❌ Bu tarif endi mavjud emas.");
+    return;
+  }
+  if (!account.cardNumber) {
+    await ctx.reply("❌ Karta raqami hali belgilanmagan. Iltimos keyinroq urinib ko'ring.");
+    return;
+  }
+
+  const tgId = BigInt(ctx.from.id);
+  await setState(tgId, States.AWAITING_RECEIPT, { accountId: account.id, tariff, price });
+  await ctx.reply(
+    [
+      `💳 To'lov uchun karta: <code>${account.cardNumber}</code>`,
+      `💰 Summa: ${price.toLocaleString("uz-UZ")} so'm (${TARIFF_LABELS[tariff]})`,
+      "",
+      "To'lovni amalga oshirgach, chek (skrinshot) rasmini shu yerga yuboring.",
+    ].join("\n"),
+    {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().text("✅ To'lov qildim, chek yuboraman", "member:pay_hint"),
+    }
+  );
+});
+
+memberComposer.callbackQuery("member:pay_hint", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx.reply("📸 Iltimos, to'lov chekini rasm (screenshot) ko'rinishida yuboring.");
+});
+
+export async function handleReceiptPhoto(ctx: MyContext) {
+  const tgId = BigInt(ctx.from!.id);
+  const tempData = (ctx.dbSession.tempData as { accountId?: string; tariff?: TariffKey; price?: number } | null) || {};
+  const { accountId, tariff, price } = tempData;
+
+  if (!accountId || !tariff || price === undefined) {
+    await setState(tgId, null);
+    await ctx.reply("❌ Xatolik yuz berdi. Iltimos referal silka orqali qaytadan boshlang.");
+    return;
+  }
+
+  const account = await prisma.account.findUnique({ where: { id: accountId } });
+  if (!account || !account.isActive) {
+    await setState(tgId, null);
+    await ctx.reply("❌ Bu account endi mavjud emas.");
+    return;
+  }
+
+  const photos = ctx.message?.photo;
+  const fileId = photos?.[photos.length - 1]?.file_id;
+  if (!fileId) return;
+
+  const member = await prisma.member.create({
+    data: {
+      accountId: account.id,
+      memberTgId: tgId,
+      memberUsername: ctx.from!.username ?? null,
+      tariff,
+      price,
+      status: "pending",
+      receiptFileId: fileId,
+    },
+  });
+
+  await setState(tgId, null);
+  await ctx.reply("✅ Chekingiz yuborildi, tasdiqlanishini kuting. Tasdiqlangach sizga xabar beramiz.");
+
+  const caption = [
+    "🧾 <b>Yangi to'lov cheki</b>",
+    `👤 Mijoz: ${ctx.from!.username ? "@" + ctx.from!.username : ctx.from!.first_name}`,
+    `🆔 ID: ${tgId}`,
+    `📦 Tarif: ${TARIFF_LABELS[tariff]}`,
+    `💰 Summa: ${price.toLocaleString("uz-UZ")} so'm`,
+  ].join("\n");
+
+  try {
+    await ctx.api.sendPhoto(Number(account.ownerTgId), fileId, {
+      caption,
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard()
+        .text("✅ Tasdiqlash", `confirm:${member.id}`)
+        .text("❌ Rad etish", `reject:${member.id}`),
+    });
+  } catch (err) {
+    console.error("Failed to forward receipt to owner:", err);
+  }
+}
+
+memberComposer.callbackQuery(/^confirm:(.+)$/, async (ctx) => {
+  const memberId = ctx.match[1];
+  const member = await prisma.member.findUnique({ where: { id: memberId }, include: { account: true } });
+  if (!member) {
+    await ctx.answerCallbackQuery({ text: "Topilmadi" });
+    return;
+  }
+  if (BigInt(ctx.from.id) !== member.account.ownerTgId) {
+    await ctx.answerCallbackQuery({ text: "Sizga tegishli emas", show_alert: true });
+    return;
+  }
+  if (member.status !== "pending") {
+    await ctx.answerCallbackQuery({ text: "Allaqachon ko'rib chiqilgan" });
+    return;
+  }
+  if (!member.account.groupId) {
+    await ctx.answerCallbackQuery({ text: "Avval guruhni ulang!", show_alert: true });
+    return;
+  }
+
+  // Atomic conditional update prevents double-processing if both buttons are tapped fast.
+  const updateResult = await prisma.member.updateMany({
+    where: { id: member.id, status: "pending" },
+    data: { status: "active", expiresAt: addDays(new Date(), TARIFF_DAYS[member.tariff as TariffKey]) },
+  });
+  if (updateResult.count === 0) {
+    await ctx.answerCallbackQuery({ text: "Allaqachon ko'rib chiqilgan" });
+    return;
+  }
+
+  await ctx.answerCallbackQuery({ text: "Tasdiqlandi" });
+
+  let inviteLink: string | null = null;
+  try {
+    const link = await ctx.api.createChatInviteLink(Number(member.account.groupId), { member_limit: 1 });
+    inviteLink = link.invite_link;
+  } catch (err) {
+    console.error("Failed to create invite link:", err);
+  }
+
+  if (inviteLink) {
+    await ctx.api.sendMessage(
+      Number(member.memberTgId),
+      `✅ To'lovingiz tasdiqlandi!\n\nGuruhga qo'shilish uchun havola (bir martalik):\n${inviteLink}`
+    );
+  } else {
+    await ctx.api.sendMessage(
+      Number(member.memberTgId),
+      "✅ To'lovingiz tasdiqlandi! Guruhga taklif havolasini yaratishda xatolik yuz berdi, iltimos account egasiga murojaat qiling."
+    );
+  }
+
+  try {
+    await ctx.editMessageCaption({
+      caption: `${ctx.callbackQuery.message?.caption ?? ""}\n\n✅ Tasdiqlandi`,
+    });
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  } catch {
+    // message may be too old to edit; safe to ignore
+  }
+});
+
+memberComposer.callbackQuery(/^reject:(.+)$/, async (ctx) => {
+  const memberId = ctx.match[1];
+  const member = await prisma.member.findUnique({ where: { id: memberId }, include: { account: true } });
+  if (!member) {
+    await ctx.answerCallbackQuery({ text: "Topilmadi" });
+    return;
+  }
+  if (BigInt(ctx.from.id) !== member.account.ownerTgId) {
+    await ctx.answerCallbackQuery({ text: "Sizga tegishli emas", show_alert: true });
+    return;
+  }
+  if (member.status !== "pending") {
+    await ctx.answerCallbackQuery({ text: "Allaqachon ko'rib chiqilgan" });
+    return;
+  }
+
+  const updateResult = await prisma.member.updateMany({
+    where: { id: member.id, status: "pending" },
+    data: { status: "rejected" },
+  });
+  if (updateResult.count === 0) {
+    await ctx.answerCallbackQuery({ text: "Allaqachon ko'rib chiqilgan" });
+    return;
+  }
+
+  await ctx.answerCallbackQuery({ text: "Rad etildi" });
+  await ctx.api.sendMessage(
+    Number(member.memberTgId),
+    "❌ To'lovingiz rad etildi. Savol bo'lsa, account egasiga murojaat qiling."
+  );
+
+  try {
+    await ctx.editMessageCaption({
+      caption: `${ctx.callbackQuery.message?.caption ?? ""}\n\n❌ Rad etildi`,
+    });
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+  } catch {
+    // message may be too old to edit; safe to ignore
+  }
+});
