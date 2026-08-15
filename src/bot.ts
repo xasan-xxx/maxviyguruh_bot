@@ -7,6 +7,7 @@ import {
   ownerComposer,
   handlePlainStart,
   handleAccountCreationText,
+  handleLoginText,
   handleInfoEditText,
 } from "./handlers/owner";
 import { memberComposer, handleStartWithRef, handleReceiptPhoto } from "./handlers/member";
@@ -38,10 +39,9 @@ bot.command("start", async (ctx) => {
   await handlePlainStart(ctx);
 });
 
-const OWNER_TEXT_STATES: string[] = [
-  States.AWAITING_LOGIN,
-  States.AWAITING_PASSWORD,
-];
+const ACCOUNT_CREATION_STATES: string[] = [States.AWAITING_LOGIN, States.AWAITING_PASSWORD];
+
+const LOGIN_STATES: string[] = [States.AWAITING_LOGIN_EXISTING, States.AWAITING_PASSWORD_EXISTING];
 
 const INFO_EDIT_STATES: string[] = [
   States.AWAITING_CARD,
@@ -53,8 +53,12 @@ const INFO_EDIT_STATES: string[] = [
 
 bot.on("message:text", async (ctx) => {
   const state = ctx.dbSession.state;
-  if (state && OWNER_TEXT_STATES.includes(state)) {
+  if (state && ACCOUNT_CREATION_STATES.includes(state)) {
     await handleAccountCreationText(ctx);
+    return;
+  }
+  if (state && LOGIN_STATES.includes(state)) {
+    await handleLoginText(ctx);
     return;
   }
   if (state && INFO_EDIT_STATES.includes(state)) {

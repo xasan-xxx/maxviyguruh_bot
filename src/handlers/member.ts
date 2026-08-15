@@ -20,11 +20,45 @@ async function showTariffs(ctx: MyContext, account: Account) {
     await ctx.reply("❌ Bu account uchun hozircha tariflar belgilanmagan. Keyinroq urinib ko'ring.");
     return;
   }
+  keyboard.text("📋 Mening obunalarim", "member:my_subscriptions");
   await ctx.reply(`💼 <b>${account.groupTitle ?? account.login}</b> guruhiga a'zolik tariflarini tanlang:`, {
     parse_mode: "HTML",
     reply_markup: keyboard,
   });
 }
+
+// Global, works for any Telegram user regardless of whether they own an account — a
+// customer may have paid several different account owners for several different groups.
+// Deliberately has no platformExpiry/isActive gate: that check belongs only to account
+// owners (see handlers/owner.ts), never to customers looking up their own subscriptions.
+async function sendMySubscriptions(ctx: MyContext) {
+  const memberTgId = BigInt(ctx.from!.id);
+  const memberships = await prisma.member.findMany({
+    where: { memberTgId, status: "active" },
+    include: { account: true },
+    orderBy: { expiresAt: "asc" },
+  });
+
+  if (memberships.length === 0) {
+    await ctx.reply("📋 Sizda hozircha faol obuna yo'q.");
+    return;
+  }
+
+  const lines = memberships.map((m) => {
+    const label = TARIFF_LABELS[m.tariff as TariffKey] ?? m.tariff;
+    const expiry = m.expiresAt ? m.expiresAt.toLocaleDateString("uz-UZ") : "-";
+    return `📌 <b>${m.account.groupTitle ?? m.account.login}</b> — ${label}\n⏰ Tugash sanasi: ${expiry}`;
+  });
+
+  await ctx.reply(`📋 <b>Sizning faol obunalaringiz:</b>\n\n${lines.join("\n\n")}`, { parse_mode: "HTML" });
+}
+
+memberComposer.command("obunam", sendMySubscriptions);
+
+memberComposer.callbackQuery("member:my_subscriptions", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await sendMySubscriptions(ctx);
+});
 
 export async function handleStartWithRef(ctx: MyContext, accountId: string) {
   const account = await prisma.account.findUnique({ where: { id: accountId } });
@@ -165,8 +199,23 @@ memberComposer.callbackQuery(/^confirm:(.+)$/, async (ctx) => {
 
   await ctx.answerCallbackQuery({ text: "Tasdiqlandi" });
 
+  // A member who previously expired and was kicked stays on Telegram's banned list
+  // until explicitly unbanned — clear that before issuing a fresh invite link, otherwise
+  // the new link admits them to the join screen but Telegram silently blocks the join.
+  try {
+    await ctx.api.unbanChatMember(Number(member.account.groupId), Number(member.memberTgId), {
+      only_if_banned: true,
+    });
+  } catch (err) {
+    console.error(`Failed to pre-clear ban status for member ${member.memberTgId}:`, err);
+  }
+
   let inviteLink: string | null = null;
   try {
+    // No expire_date: member_limit: 1 alone is enough to make this a genuine one-time
+    // link, and Telegram closes it automatically after the first join. (If a time limit
+    // is ever added, expire_date must be a Unix timestamp in SECONDS, not milliseconds —
+    // Math.floor(Date.now() / 1000) + ..., never Date.now() directly.)
     const link = await ctx.api.createChatInviteLink(Number(member.account.groupId), { member_limit: 1 });
     inviteLink = link.invite_link;
   } catch (err) {

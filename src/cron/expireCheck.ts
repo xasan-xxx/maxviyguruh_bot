@@ -28,11 +28,21 @@ export async function runExpireCheck(bot: Bot<MyContext>) {
     if (claimed.count === 0) continue;
 
     if (member.account.groupId) {
+      const groupId = Number(member.account.groupId);
+      const userId = Number(member.memberTgId);
+
+      // Separate try/catch per call: if ban succeeds but unban throws, we must not
+      // silently swallow that — an un-unbanned user stays on Telegram's banned list
+      // and can never rejoin via a future invite link, even after paying again.
       try {
-        await bot.api.banChatMember(Number(member.account.groupId), Number(member.memberTgId));
-        await bot.api.unbanChatMember(Number(member.account.groupId), Number(member.memberTgId));
+        await bot.api.banChatMember(groupId, userId);
       } catch (err) {
-        console.error(`Failed to remove member ${member.memberTgId} from group ${member.account.groupId}:`, err);
+        console.error(`Failed to ban member ${userId} from group ${groupId}:`, err);
+      }
+      try {
+        await bot.api.unbanChatMember(groupId, userId, { only_if_banned: true });
+      } catch (err) {
+        console.error(`Failed to unban member ${userId} from group ${groupId} after kick:`, err);
       }
     }
 

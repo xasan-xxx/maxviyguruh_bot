@@ -9,7 +9,7 @@ datasource db {
 
 model Account {
   id             String    @id @default(cuid())
-  ownerTgId      BigInt    @unique // account egasining Telegram ID'si
+  ownerTgId      BigInt // account egasining Telegram ID'si — endi unique EMAS, OwnerPermission ruxsat bersa bitta ega bir nechta account ochishi mumkin
   login          String    @unique
   passwordHash   String
   groupId        BigInt? // ulangan Telegram guruh chat_id
@@ -23,6 +23,15 @@ model Account {
   isActive       Boolean   @default(true)
   createdAt      DateTime  @default(now())
   members        Member[]
+
+  @@index([ownerTgId])
+}
+
+// Har bir Telegram foydalanuvchi standart holatda 1 ta account ocha oladi;
+// admin /addac_<id> orqali bu limitni oshirishi mumkin.
+model OwnerPermission {
+  telegramId  BigInt @id
+  maxAccounts Int    @default(1)
 }
 
 model Member {

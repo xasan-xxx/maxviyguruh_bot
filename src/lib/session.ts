@@ -8,6 +8,8 @@ import { prisma } from "./prisma";
 export const States = {
   AWAITING_LOGIN: "awaiting_login",
   AWAITING_PASSWORD: "awaiting_password",
+  AWAITING_LOGIN_EXISTING: "awaiting_login_existing",
+  AWAITING_PASSWORD_EXISTING: "awaiting_password_existing",
   AWAITING_CARD: "awaiting_card",
   AWAITING_PRICE_DAILY: "awaiting_price_daily",
   AWAITING_PRICE_WEEKLY: "awaiting_price_weekly",

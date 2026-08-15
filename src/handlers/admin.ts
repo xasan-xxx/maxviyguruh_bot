@@ -43,6 +43,18 @@ adminComposer.hears(/^\/user_(.+)_start$/, async (ctx) => {
   await ctx.reply(`✅ "${login}" account faollashtirildi.`);
 });
 
+// Raises how many accounts a Telegram user is allowed to open (default is 1, see
+// OwnerPermission.maxAccounts). Each call adds one more slot.
+adminComposer.hears(/^\/addac_(\d+)$/, async (ctx) => {
+  const targetTgId = BigInt(ctx.match[1]);
+  const permission = await prisma.ownerPermission.upsert({
+    where: { telegramId: targetTgId },
+    update: { maxAccounts: { increment: 1 } },
+    create: { telegramId: targetTgId, maxAccounts: 2 }, // default 1 + 1 = 2
+  });
+  await ctx.reply(`✅ Foydalanuvchi ${targetTgId} uchun endi ${permission.maxAccounts} ta account ochish ruxsati bor.`);
+});
+
 adminComposer.command("accounts", async (ctx) => {
   const accounts = await prisma.account.findMany({ orderBy: { createdAt: "desc" } });
   if (accounts.length === 0) {
