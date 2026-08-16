@@ -1,5 +1,6 @@
 import bcrypt from "bcrypt";
 import { prisma } from "./prisma";
+import { ADMIN_TELEGRAM_ID } from "./config";
 
 const SALT_ROUNDS = 10;
 
@@ -33,4 +34,17 @@ export async function getMaxAccountsAllowed(ownerTgId: bigint): Promise<number> 
 
 export async function findAccountByLogin(login: string) {
   return prisma.account.findUnique({ where: { login } });
+}
+
+// The bot owner (ADMIN_TELEGRAM_ID) is always an admin and is never stored in the
+// Admin table — everyone else must be added via /add_admin_<id>.
+export function isOwner(telegramId: number | bigint | string): boolean {
+  return BigInt(telegramId) === ADMIN_TELEGRAM_ID;
+}
+
+export async function isAdmin(telegramId: number | bigint | string): Promise<boolean> {
+  const id = BigInt(telegramId);
+  if (id === ADMIN_TELEGRAM_ID) return true;
+  const admin = await prisma.admin.findUnique({ where: { telegramId: id } });
+  return admin !== null;
 }

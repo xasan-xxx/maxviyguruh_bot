@@ -35,18 +35,18 @@ model OwnerPermission {
 }
 
 model Member {
-  id              String    @id @default(cuid())
-  accountId       String
-  account         Account   @relation(fields: [accountId], references: [id])
-  memberTgId      BigInt
-  memberUsername  String?
-  tariff          String // "daily" | "weekly" | "monthly" | "yearly"
-  price           Int
-  status          String    @default("pending") // pending | active | expired | rejected
-  receiptFileId   String?
-  reminderSent    Boolean   @default(false)
-  expiresAt       DateTime?
-  createdAt       DateTime  @default(now())
+  id             String    @id @default(cuid())
+  accountId      String
+  account        Account   @relation(fields: [accountId], references: [id])
+  memberTgId     BigInt
+  memberUsername String?
+  tariff         String // "daily" | "weekly" | "monthly" | "yearly"
+  price          Int
+  status         String    @default("pending") // pending | active | expired | rejected
+  receiptFileId  String?
+  reminderSent   Boolean   @default(false)
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
 
   @@index([accountId])
   @@index([status, expiresAt])
@@ -59,4 +59,19 @@ model Session {
   state      String? // FSM holati (masalan "awaiting_password")
   tempData   Json? // vaqtinchalik ma'lumot (masalan yozilayotgan login)
   updatedAt  DateTime @updatedAt
+}
+
+// Qo'shimcha adminlar (asosiy bot egasi ADMIN_TELEGRAM_ID env orqali aniqlanadi va
+// bu jadvalda saqlanmaydi — u har doim admin, hech qachon o'chirilmaydi).
+model Admin {
+  telegramId BigInt   @id
+  addedAt    DateTime @default(now())
+}
+
+// Bitta yozuv (id=1) — botning ishga tegishli sozlamalari. Hozircha faqat "Admin bilan
+// bog'lanish" tugmalari yo'naltiriladigan username shu yerda saqlanadi va faqat bot egasi
+// (isOwner(), ADMIN_TELEGRAM_ID orqali aniqlanadi) tomonidan o'zgartirilishi mumkin.
+model Settings {
+  id            Int    @id @default(1)
+  adminUsername String @default("xasan_yarashov")
 }

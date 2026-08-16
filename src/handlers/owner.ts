@@ -12,7 +12,7 @@ import {
 } from "../lib/auth";
 import { setState, setAccount, clearState, logout, getSession, States } from "../lib/session";
 import { ownerMainPanel, backToPanel } from "../lib/keyboards";
-import { ADMIN_USERNAME } from "../lib/config";
+import { getAdminContactUrl, getAdminUsername } from "../lib/settings";
 
 export const ownerComposer = new Composer<MyContext>();
 
@@ -30,11 +30,13 @@ export async function showOwnerPanel(ctx: MyContext, account: Account) {
 // Reports isActive/platformExpiry problems instead of showing the panel, when relevant.
 async function tryShowPanelOrExplainStatus(ctx: MyContext, account: Account): Promise<void> {
   if (!account.isActive) {
-    await ctx.reply(`🚫 Sizning accountingiz vaqtincha to'xtatilgan. Savollar uchun: @${ADMIN_USERNAME}`);
+    const adminUsername = await getAdminUsername();
+    await ctx.reply(`🚫 Sizning accountingiz vaqtincha to'xtatilgan. Savollar uchun: @${adminUsername}`);
     return;
   }
   if (account.platformExpiry && account.platformExpiry < new Date()) {
-    await ctx.reply(`⏳ Sizning platformadagi obunangiz muddati tugagan. Davom etish uchun @${ADMIN_USERNAME} ga yozing.`);
+    const adminUsername = await getAdminUsername();
+    await ctx.reply(`⏳ Sizning platformadagi obunangiz muddati tugagan. Davom etish uchun @${adminUsername} ga yozing.`);
     return;
   }
   await showOwnerPanel(ctx, account);
@@ -102,9 +104,10 @@ ownerComposer.callbackQuery("owner:create_account", async (ctx) => {
   const existingCount = await countAccountsByOwner(tgId);
 
   if (existingCount >= maxAllowed) {
+    const adminUrl = await getAdminContactUrl();
     await ctx.reply(
       `❌ Siz allaqachon ${existingCount} ta account ochgansiz. Yana account ochish uchun admin bilan bog'laning.`,
-      { reply_markup: new InlineKeyboard().url("💬 Admin bilan bog'lanish", `https://t.me/${ADMIN_USERNAME}`) }
+      { reply_markup: new InlineKeyboard().url("💬 Admin bilan bog'lanish", adminUrl) }
     );
     return;
   }
@@ -331,9 +334,10 @@ export async function handleAccountCreationText(ctx: MyContext) {
     const existingCount = await countAccountsByOwner(tgId);
     if (existingCount >= maxAllowed) {
       await setState(tgId, null);
+      const adminUrl = await getAdminContactUrl();
       await ctx.reply(
         `❌ Siz allaqachon ${existingCount} ta account ochgansiz. Yana account ochish uchun admin bilan bog'laning.`,
-        { reply_markup: new InlineKeyboard().url("💬 Admin bilan bog'lanish", `https://t.me/${ADMIN_USERNAME}`) }
+        { reply_markup: new InlineKeyboard().url("💬 Admin bilan bog'lanish", adminUrl) }
       );
       return;
     }

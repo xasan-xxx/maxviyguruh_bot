@@ -11,4 +11,3 @@ function required(name: string): string {
 export const BOT_TOKEN = required("BOT_TOKEN");
 export const DATABASE_URL = required("DATABASE_URL");
 export const ADMIN_TELEGRAM_ID = BigInt(required("ADMIN_TELEGRAM_ID"));
-export const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "XasanUsername";

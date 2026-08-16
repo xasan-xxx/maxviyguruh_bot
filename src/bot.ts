@@ -1,6 +1,7 @@
 import { Bot } from "grammy";
-import { BOT_TOKEN, ADMIN_TELEGRAM_ID } from "./lib/config";
+import { BOT_TOKEN } from "./lib/config";
 import { getSession, clearState, States } from "./lib/session";
+import { isAdmin, isOwner } from "./lib/auth";
 import { MyContext } from "./types";
 import { adminComposer } from "./handlers/admin";
 import {
@@ -23,8 +24,7 @@ bot.use(async (ctx, next) => {
   await next();
 });
 
-const isAdmin = (ctx: MyContext) => !!ctx.from && BigInt(ctx.from.id) === ADMIN_TELEGRAM_ID;
-bot.filter(isAdmin, adminComposer);
+bot.filter((ctx) => !!ctx.from && isAdmin(ctx.from.id), adminComposer);
 
 bot.use(ownerComposer);
 bot.use(memberComposer);
@@ -55,6 +55,33 @@ bot.command("help", async (ctx) => {
       "Asosiy paneldagi tugmalar orqali guruh ulash, narxlarni sozlash, referal silka olish va a'zolarni boshqarishingiz mumkin."
     );
   }
+
+  if (await isAdmin(ctx.from!.id)) {
+    lines.push(
+      "",
+      "👑 <b>Admin buyruqlari:</b>",
+      "/user_&lt;login&gt;_&lt;N&gt;kun — accountga N kun qo'shish",
+      "/user_&lt;login&gt;_stop — accountni o'chirish",
+      "/user_&lt;login&gt;_start — accountni yoqish",
+      "/accounts — barcha accountlar ro'yxati",
+      "/addac_&lt;telegram_id&gt; — qo'shimcha account ochish ruxsati berish",
+      "/stats — umumiy statistika",
+      "/accinfo_&lt;login&gt; — bitta account haqida ma'lumot",
+      "/broadcast &lt;xabar&gt; — barcha account egalariga xabar yuborish",
+      "/admins — adminlar ro'yxati"
+    );
+
+    if (isOwner(ctx.from!.id)) {
+      lines.push(
+        "",
+        "🔑 <b>Faqat bot egasi uchun:</b>",
+        "/add_admin_&lt;telegram_id&gt; — yangi admin qo'shish",
+        "/remove_admin_&lt;telegram_id&gt; — adminlikdan olib tashlash",
+        "/admin_username — \"Admin bilan bog'lanish\" tugmalari yo'naltiriladigan username'ni o'zgartirish"
+      );
+    }
+  }
+
   await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
 });
 

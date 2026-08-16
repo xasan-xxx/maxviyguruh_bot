@@ -17,6 +17,7 @@ export const States = {
   AWAITING_PRICE_YEARLY: "awaiting_price_yearly",
   AWAITING_GROUP_BIND: "awaiting_group_bind",
   AWAITING_RECEIPT: "awaiting_receipt",
+  AWAITING_NEW_ADMIN_USERNAME: "awaiting_new_admin_username",
 } as const;
 
 export async function getSession(telegramId: bigint): Promise<Session> {

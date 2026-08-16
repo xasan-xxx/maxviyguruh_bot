@@ -2,9 +2,15 @@ import { Composer } from "grammy";
 import { MyContext } from "../types";
 import { prisma } from "../lib/prisma";
 import { addDays } from "../lib/tariff";
+import { isOwner } from "../lib/auth";
+import { ADMIN_TELEGRAM_ID } from "../lib/config";
+import { setState, clearState, States } from "../lib/session";
+import { getAdminUsername, setAdminUsername } from "../lib/settings";
 
-// Mounted in bot.ts via bot.filter(isAdmin, adminComposer) — every handler
-// here only ever runs for the platform admin.
+// Mounted in bot.ts via bot.filter(isAdmin, adminComposer) — every handler here runs
+// for anyone who passes the DB-aware isAdmin() check (the bot owner, plus anyone added
+// via /add_admin_<id>). Handlers reserved for the bot owner alone additionally check
+// isOwner() themselves — see /add_admin_ and /remove_admin_ below.
 export const adminComposer = new Composer<MyContext>();
 
 adminComposer.hears(/^\/user_(.+)_(\d+)kun$/, async (ctx) => {
@@ -132,4 +138,86 @@ adminComposer.hears(/^\/broadcast (.+)$/s, async (ctx) => {
   }
 
   await ctx.reply(`✅ Xabar ${sent} ta foydalanuvchiga yuborildi (jami ${accounts.length} ta account egasi).`);
+});
+
+// Grants admin rights. Restricted to the bot owner: an added admin must not be able to
+// add further admins.
+adminComposer.hears(/^\/add_admin_(\d+)$/, async (ctx) => {
+  if (!isOwner(ctx.from!.id)) {
+    await ctx.reply("❌ Bu buyruq faqat bot egasi uchun.");
+    return;
+  }
+
+  const targetId = BigInt(ctx.match[1]);
+  await prisma.admin.upsert({
+    where: { telegramId: targetId },
+    update: {},
+    create: { telegramId: targetId },
+  });
+
+  await ctx.reply(`✅ ${targetId} endi admin. U barcha admin buyruqlaridan foydalana oladi.`);
+});
+
+adminComposer.hears(/^\/remove_admin_(\d+)$/, async (ctx) => {
+  if (!isOwner(ctx.from!.id)) {
+    await ctx.reply("❌ Bu buyruq faqat bot egasi uchun.");
+    return;
+  }
+
+  const targetId = BigInt(ctx.match[1]);
+  await prisma.admin.deleteMany({ where: { telegramId: targetId } });
+  await ctx.reply(`❌ ${targetId} adminlikdan olib tashlandi.`);
+});
+
+adminComposer.command("admins", async (ctx) => {
+  const admins = await prisma.admin.findMany({ orderBy: { addedAt: "asc" } });
+  const list = admins.map((a) => `- <code>${a.telegramId}</code>`).join("\n") || "Qo'shimcha admin yo'q.";
+
+  await ctx.reply(`👑 Bot egasi: <code>${ADMIN_TELEGRAM_ID}</code>\n\n📋 Qo'shimcha adminlar:\n${list}`, {
+    parse_mode: "HTML",
+  });
+});
+
+// Lets the bot owner change which @username the "Admin bilan bog'lanish" buttons point
+// to, without touching code. ADMIN_TELEGRAM_ID (who may run this) never changes; only the
+// displayed contact username does — see lib/settings.ts.
+adminComposer.command("admin_username", async (ctx) => {
+  if (!isOwner(ctx.from!.id)) {
+    await ctx.reply("❌ Bu buyruq faqat bot egasi uchun.");
+    return;
+  }
+
+  const current = await getAdminUsername();
+  await setState(BigInt(ctx.from!.id), States.AWAITING_NEW_ADMIN_USERNAME);
+  await ctx.reply(
+    `⚙️ Joriy admin username: @${current}\n\nYangi username kiriting (@ belgisi bilan yoki bilansiz, masalan: xasan_1):`
+  );
+});
+
+adminComposer.on("message:text", async (ctx, next) => {
+  if (ctx.dbSession.state !== States.AWAITING_NEW_ADMIN_USERNAME) {
+    await next();
+    return;
+  }
+  if (!isOwner(ctx.from!.id)) {
+    await clearState(BigInt(ctx.from!.id));
+    await next();
+    return;
+  }
+
+  let newUsername = ctx.message.text.trim();
+  if (newUsername.startsWith("@")) newUsername = newUsername.slice(1);
+
+  if (!/^[a-zA-Z0-9_]{5,32}$/.test(newUsername)) {
+    await ctx.reply(
+      "❌ Noto'g'ri username formati. Username 5-32 belgidan iborat bo'lishi va faqat harflar, raqamlar, pastki chiziqdan tashkil topishi kerak. Qaytadan urinib ko'ring:"
+    );
+    return;
+  }
+
+  await setAdminUsername(newUsername);
+  await clearState(BigInt(ctx.from!.id));
+  await ctx.reply(
+    `✅ Admin username muvaffaqiyatli o'zgartirildi: @${newUsername}\n\nEndi barcha "Admin bilan bog'lanish" tugmalari shu username'ga yo'naltiriladi.`
+  );
 });
