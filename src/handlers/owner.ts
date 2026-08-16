@@ -82,6 +82,34 @@ export async function handlePlainStart(ctx: MyContext) {
   }
 
   const existingCount = await countAccountsByOwner(tgId);
+
+  // Show the "what is this bot" explainer exactly once, before the very first login/register
+  // buttons a genuinely new user sees — never again once introShown is set. Anyone who
+  // already owns an account or has ever been a paying member is never "new" here, even if
+  // introShown happens to still be false for them (e.g. rows from before this flag existed).
+  if (!ctx.dbSession.introShown) {
+    const hasBeenMember = await prisma.member.findFirst({ where: { memberTgId: tgId } });
+    if (existingCount === 0 && !hasBeenMember) {
+      await ctx.reply(
+        [
+          "👋 Assalomu alaykum! *Maxfiy Guruh* botiga xush kelibsiz.",
+          "",
+          "Bu bot orqali siz:",
+          "",
+          "🔐 O'z pullik Telegram guruhingizni ochib, unga a'zolikni avtomatik boshqarishingiz mumkin (repetitorlar, kurs egalari, klub adminlari uchun)",
+          "",
+          "💳 Mijozlaringiz sizning shaxsiy silkangiz orqali kirib, kunlik/haftalik/oylik/yillik tarif tanlab, to'lov qiladi",
+          "",
+          "✅ Siz to'lovni tasdiqlaysiz — mijoz avtomatik guruhga qo'shiladi, muddat tugaganda esa avtomatik chiqariladi",
+          "",
+          "Boshlash uchun pastdagi tugmalardan birini tanlang 👇",
+        ].join("\n"),
+        { parse_mode: "Markdown" }
+      );
+    }
+    await prisma.session.update({ where: { telegramId: tgId }, data: { introShown: true } });
+  }
+
   const keyboard = new InlineKeyboard();
   if (existingCount > 0) {
     keyboard.text("🔑 Kirish", "owner:login_start").row();

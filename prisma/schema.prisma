@@ -58,6 +58,7 @@ model Session {
   accountId  String? // login qilgan bo'lsa qaysi accountga bog'liq
   state      String? // FSM holati (masalan "awaiting_password")
   tempData   Json? // vaqtinchalik ma'lumot (masalan yozilayotgan login)
+  introShown Boolean  @default(false) // /start'dagi "bot haqida" tushuntirish matni ko'rsatilganmi
   updatedAt  DateTime @updatedAt
 }
 
