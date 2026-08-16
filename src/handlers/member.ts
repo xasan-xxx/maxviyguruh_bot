@@ -3,6 +3,7 @@ import { Account } from "@prisma/client";
 import { MyContext } from "../types";
 import { prisma } from "../lib/prisma";
 import { setState, States } from "../lib/session";
+import { getOwnerContactButton } from "../lib/settings";
 import { TARIFF_KEYS, TARIFF_LABELS, TARIFF_PRICE_FIELD, TARIFF_DAYS, TariffKey, addDays } from "../lib/tariff";
 
 export const memberComposer = new Composer<MyContext>();
@@ -211,6 +212,7 @@ memberComposer.callbackQuery(/^confirm:(.+)$/, async (ctx) => {
   }
 
   let inviteLink: string | null = null;
+  let inviteLinkError: string | null = null;
   try {
     // No expire_date: member_limit: 1 alone is enough to make this a genuine one-time
     // link, and Telegram closes it automatically after the first join. (If a time limit
@@ -218,7 +220,8 @@ memberComposer.callbackQuery(/^confirm:(.+)$/, async (ctx) => {
     // Math.floor(Date.now() / 1000) + ..., never Date.now() directly.)
     const link = await ctx.api.createChatInviteLink(Number(member.account.groupId), { member_limit: 1 });
     inviteLink = link.invite_link;
-  } catch (err) {
+  } catch (err: any) {
+    inviteLinkError = err?.description || err?.message || "noma'lum xato";
     console.error("Failed to create invite link:", err);
   }
 
@@ -228,10 +231,22 @@ memberComposer.callbackQuery(/^confirm:(.+)$/, async (ctx) => {
       `✅ To'lovingiz tasdiqlandi!\n\nGuruhga qo'shilish uchun havola (bir martalik):\n${inviteLink}`
     );
   } else {
+    const ownerButton = await getOwnerContactButton(ctx.api, member.account.ownerTgId);
     await ctx.api.sendMessage(
       Number(member.memberTgId),
-      "✅ To'lovingiz tasdiqlandi! Guruhga taklif havolasini yaratishda xatolik yuz berdi, iltimos account egasiga murojaat qiling."
+      "✅ To'lovingiz tasdiqlandi, lekin guruhga qo'shishda texnik xatolik yuz berdi.\n\n" +
+        "Iltimos, quyidagi tugma orqali account egasiga yozing — u sizni qo'lda guruhga qo'shadi.",
+      { reply_markup: ownerButton }
     );
+
+    try {
+      await ctx.api.sendMessage(
+        Number(member.account.ownerTgId),
+        `⚠️ Mijoz (${member.memberTgId}) to'lov qildi, lekin guruhga avtomatik qo'shishda xatolik chiqdi. Iltimos uni qo'lda guruhga qo'shing.\n\nXato: ${inviteLinkError}`
+      );
+    } catch (notifyErr) {
+      console.error(`Failed to notify owner ${member.account.ownerTgId} about invite link failure:`, notifyErr);
+    }
   }
 
   try {
